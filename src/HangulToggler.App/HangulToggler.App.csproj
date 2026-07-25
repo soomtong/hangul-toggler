@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+
+    <RootNamespace>HangulToggler.App</RootNamespace>
+    <AssemblyName>HangulToggler</AssemblyName>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+
+    <Product>한/영 토글러</Product>
+    <AssemblyTitle>한/영 토글러</AssemblyTitle>
+    <Description>Windows 용 탭-홀드 한/영 전환 키매핑 엔진</Description>
+    <Company>HangulToggler</Company>
+    <Copyright>MIT License</Copyright>
+    <Version>1.0.0</Version>
+
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\app.ico" />
+    <EmbeddedResource Include="Assets\tray-active.ico" />
+    <EmbeddedResource Include="Assets\tray-paused.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HangulToggler.Core\HangulToggler.Core.fsproj" />
+  </ItemGroup>
+
+</Project>

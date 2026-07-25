@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/HangulToggler.App/HangulToggler.App.csproj" />
+    <Project Path="src/HangulToggler.Core/HangulToggler.Core.fsproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HangulToggler.Core.Tests/HangulToggler.Core.Tests.fsproj" />
+  </Folder>
+</Solution>

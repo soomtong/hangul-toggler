@@ -1,0 +1,13 @@
+bin/
+obj/
+dist/
+
+.vs/
+.idea/
+
+# 개인 설정 (.claude/settings.json 은 공유해도 되지만 local 은 사람마다 다르다)
+.claude/settings.local.json
+*.user
+*.suo
+
+*.log

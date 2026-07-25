@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>HangulToggler.Core</RootNamespace>
+    <AssemblyName>HangulToggler.Core</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <WarningLevel>5</WarningLevel>
+    <OtherFlags>$(OtherFlags) --nowarn:3370</OtherFlags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Engine.fs" />
+  </ItemGroup>
+
+</Project>
