@@ -16,10 +16,20 @@ namespace HangulToggler.App.Input;
 /// </summary>
 internal sealed class KeyboardEngine : IEffectSink, IDisposable
 {
+    /// <summary>
+    /// 트리거를 누르고 있는데 이 시간 넘게 아무 키다운도 안 왔으면 키업을 놓친 것으로 본다.
+    /// 자동 반복이 시작되기까지의 지연은 시스템 설정으로 최대 1초, 이후 반복 간격은
+    /// 가장 느린 설정에서도 400ms 안쪽이다. 넉넉히 잡아 오판을 없앤다.
+    /// </summary>
+    private const long StaleAfterMs = 2000;
+
     private static readonly SendOrPostCallback ToggleOnUiThread =
         static state => HangulSender.Toggle((HangulMethod)state!);
 
     private readonly object _gate = new();
+
+    /// <summary>트리거별로 마지막 키다운을 본 시각. 워치독이 침묵을 재는 데 쓴다.</summary>
+    private readonly long[] _lastTriggerDown = new long[3];
     private readonly HoldTimers _holdTimers;
     private readonly Native.LowLevelKeyboardProc _hookProc;
 
@@ -76,8 +86,8 @@ internal sealed class KeyboardEngine : IEffectSink, IDisposable
     public void Reset() => Run(EngineInput.Reset);
 
     /// <summary>
-    /// 화면 잠금 · Ctrl+Alt+Del 등으로 키업을 놓쳤을 때 Ctrl 이 눌린 채 남는 것을 막는다.
-    /// UI 타이머에서 주기적으로 부른다.
+    /// 화면 잠금 · Ctrl+Alt+Del · 권한 상승 창으로의 포커스 이동 등으로 키업을 놓쳤을 때
+    /// Ctrl 이 눌린 채 남는 것을 막는다. UI 타이머에서 주기적으로 부른다.
     /// </summary>
     public void Watchdog()
     {
@@ -94,12 +104,36 @@ internal sealed class KeyboardEngine : IEffectSink, IDisposable
         }
 
         // P/Invoke 는 락 밖에서. 후크 스레드가 락을 기다리게 만들지 않는다.
+        var now = Environment.TickCount64;
+
         var stale =
-            (caps && !Native.IsPhysicallyDown(Native.VK_CAPITAL)) ||
-            (leftCtrl && !Native.IsPhysicallyDown(Native.VK_LCONTROL)) ||
-            (rightCtrl && !Native.IsPhysicallyDown(Native.VK_RCONTROL));
+            IsStale(caps, TriggerKey.Caps, now) ||
+            IsStale(leftCtrl, TriggerKey.LeftCtrl, now) ||
+            IsStale(rightCtrl, TriggerKey.RightCtrl, now);
 
         if (stale) Reset();
+    }
+
+    /// <summary>
+    /// 엔진이 눌렸다고 믿는 트리거가 사실은 유실된 것인지 판정한다.
+    ///
+    /// GetAsyncKeyState 만으로는 안 된다. 우리가 후크에서 삼킨 키는 비동기 키 상태에
+    /// 아예 반영되지 않기 때문이다(실측: 통과시키는 Shift·Ctrl 은 94% 구간에서 눌림으로
+    /// 잡히는데, 삼키는 CapsLock 은 0%). 그래서 예전에는 CapsLock 을 1초 넘게 누르고
+    /// 있으면 워치독이 유실로 오판하고 합성해 둔 Ctrl 을 떼 버렸다.
+    ///
+    /// 두 번째 근거로 "마지막으로 본 키다운 이후의 침묵"을 함께 본다. 키를 누르고 있으면
+    /// 자동 반복 키다운이 계속 들어오므로(실측: CapsLock 도 31ms 간격으로 반복하며 그동안
+    /// 키업은 하나도 없다) 침묵은 곧 유실을 뜻한다. 둘 다 성립할 때만 유실로 본다.
+    /// </summary>
+    private bool IsStale(bool held, TriggerKey key, long now)
+    {
+        if (!held) return false;
+
+        // 통과시키는 트리거(좌·우 Ctrl)는 이 근거가 그대로 유효하다. 눌려 있으면 여기서 끝.
+        if (Native.IsPhysicallyDown(key.VirtualKey)) return false;
+
+        return now - Volatile.Read(ref _lastTriggerDown[key.Index]) > StaleAfterMs;
     }
 
     // ---- 후크 -------------------------------------------------------------
@@ -147,6 +181,13 @@ internal sealed class KeyboardEngine : IEffectSink, IDisposable
         if (TryTriggerFor(vk, out var trigger) && snapshot.Config.IsEnabled(trigger))
         {
             var now = Environment.TickCount64;
+
+            if (isDown)
+            {
+                // 자동 반복 키다운도 여기로 온다. 워치독이 "누르고 있음"의 근거로 삼는다.
+                Volatile.Write(ref _lastTriggerDown[trigger.Index], now);
+            }
+
             input = isDown
                 ? EngineInput.NewTriggerDown(trigger, now, Native.IsPhysicallyDown(Native.VK_SHIFT))
                 : EngineInput.NewTriggerUp(trigger, now);
