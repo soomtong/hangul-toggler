@@ -77,6 +77,8 @@ $publishArgs = @(
     '-r', $Runtime,
     "-p:Version=$Version",
     "-p:SelfContained=$([bool]$SelfContained)".ToLowerInvariant(),
+    # 후크 경로를 미리 컴파일해 둔다. JIT 가 아직 안 돈 상태로 첫 키를 맞지 않는다.
+    '-p:PublishReadyToRun=true',
     '-o', $PublishDir,
     '--nologo'
 )

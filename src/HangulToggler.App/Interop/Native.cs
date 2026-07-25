@@ -1,12 +1,17 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace HangulToggler.App.Interop;
 
 /// <summary>
 /// 저수준 키보드 후크와 입력 합성에 필요한 Win32 정의 모음.
+///
+/// 후크 경로에 있는 함수는 <see cref="LibraryImportAttribute"/> 로 선언한다.
+/// 소스 생성기가 마샬링 없는 직접 호출 코드를 만들어 주므로,
+/// 실행 시점에 스텁을 만들어 거치는 <c>DllImport</c> 보다 짧게 들어간다.
 /// </summary>
-internal static class Native
+internal static partial class Native
 {
     // ---- 후크 -------------------------------------------------------------
 
@@ -25,7 +30,6 @@ internal static class Native
     public const int VK_CAPITAL = 0x14;
     public const int VK_HANGUL = 0x15;
     public const int VK_SHIFT = 0x10;
-    public const int VK_CONTROL = 0x11;
     public const int VK_LCONTROL = 0xA2;
     public const int VK_RCONTROL = 0xA3;
     public const int VK_RMENU = 0xA5;
@@ -40,12 +44,14 @@ internal static class Native
     public const uint INPUT_KEYBOARD = 1;
     public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
     public const uint KEYEVENTF_KEYUP = 0x0002;
-    public const uint KEYEVENTF_SCANCODE = 0x0008;
 
     /// <summary>
     /// 우리가 직접 만들어 넣은 입력을 후크에서 알아보기 위한 표식 ("HANG").
     /// </summary>
     public static readonly UIntPtr InjectedMarker = (UIntPtr)0x48414E47u;
+
+    /// <summary>INPUT 한 개의 크기. JIT 가 상수로 접어 넣는다.</summary>
+    public static int InputSize => Unsafe.SizeOf<INPUT>();
 
     // ---- IME --------------------------------------------------------------
 
@@ -111,39 +117,36 @@ internal static class Native
 
     public delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
 
+    // 델리게이트를 넘겨야 해서 이 하나만 DllImport 로 남는다. 시작할 때 한 번만 부른다.
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern IntPtr SetWindowsHookExW(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
 
-    [DllImport("user32.dll", SetLastError = true)]
+    [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    public static extern bool UnhookWindowsHookEx(IntPtr hhk);
+    public static partial bool UnhookWindowsHookEx(IntPtr hhk);
 
-    [DllImport("user32.dll")]
-    public static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+    [LibraryImport("user32.dll")]
+    public static partial IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    public static extern IntPtr GetModuleHandleW(string? lpModuleName);
+    /// <summary>lpModuleName 이 NULL 이면 현재 프로세스 실행 파일의 핸들을 준다.</summary>
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    public static partial IntPtr GetModuleHandleW(IntPtr lpModuleName);
 
-    [DllImport("user32.dll", SetLastError = true)]
-    public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+    /// <summary>반환값을 쓰지 않으므로 SetLastError 를 켜지 않는다 (호출마다 드는 비용이 있다).</summary>
+    [LibraryImport("user32.dll")]
+    public static partial uint SendInput(uint nInputs, ref INPUT pInputs, int cbSize);
 
-    [DllImport("user32.dll")]
-    public static extern short GetAsyncKeyState(int vKey);
+    [LibraryImport("user32.dll")]
+    public static partial short GetAsyncKeyState(int vKey);
 
-    [DllImport("user32.dll")]
-    public static extern short GetKeyState(int vKey);
+    [LibraryImport("user32.dll")]
+    public static partial IntPtr GetForegroundWindow();
 
-    [DllImport("user32.dll")]
-    public static extern uint MapVirtualKeyW(uint uCode, uint uMapType);
+    [LibraryImport("imm32.dll")]
+    public static partial IntPtr ImmGetDefaultIMEWnd(IntPtr hWnd);
 
-    [DllImport("user32.dll")]
-    public static extern IntPtr GetForegroundWindow();
-
-    [DllImport("imm32.dll")]
-    public static extern IntPtr ImmGetDefaultIMEWnd(IntPtr hWnd);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern IntPtr SendMessageTimeoutW(
+    [LibraryImport("user32.dll")]
+    public static partial IntPtr SendMessageTimeoutW(
         IntPtr hWnd,
         int msg,
         IntPtr wParam,

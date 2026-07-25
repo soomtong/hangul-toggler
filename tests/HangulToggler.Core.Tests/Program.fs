@@ -204,5 +204,21 @@ let main _ =
 
     check "뗀 뒤에는 추적 목록이 빔" (List.isEmpty releasedState.HeldKeys)
 
+    // 워치독은 매 초 도는 대신 이 속성들만 본다. 목록과 답이 갈리면 안 된다.
+    check "AnyHeld: 눌려 있으면 참" heldState.AnyHeld
+    check "AnyHeld: 다 뗐으면 거짓" (not releasedState.AnyHeld)
+    check "AnyHeld: 초기 상태는 거짓" (not EngineState.Initial.AnyHeld)
+
+    let bothCtrl, _, _ =
+        drive cfg [ TriggerDown(LeftCtrl, 0L, false); TriggerDown(RightCtrl, 10L, false) ]
+
+    check "키별 눌림 여부 — Caps" (not bothCtrl.CapsHeld)
+    check "키별 눌림 여부 — 왼쪽 Ctrl" bothCtrl.LeftCtrlHeld
+    check "키별 눌림 여부 — 오른쪽 Ctrl" bothCtrl.RightCtrlHeld
+    checkEq "키별 눌림 여부는 추적 목록과 일치" [ LeftCtrl; RightCtrl ] bothCtrl.HeldKeys
+
+    // 트리거별 배열을 색인하는 데 쓰므로 순서가 고정이어야 한다.
+    checkEq "트리거 색인은 Caps→0, LCtrl→1, RCtrl→2" [ 0; 1; 2 ] (Engine.allKeys |> List.map (fun k -> k.Index))
+
     printfn "\n%d개 중 %d개 통과, %d개 실패" total (total - failures) failures
     if failures = 0 then 0 else 1

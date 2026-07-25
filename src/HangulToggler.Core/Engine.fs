@@ -1,6 +1,7 @@
 namespace HangulToggler.Core
 
 /// 탭-홀드 동작을 부여할 물리 키.
+[<Struct>]
 type TriggerKey =
     | Caps
     | LeftCtrl
@@ -12,7 +13,15 @@ type TriggerKey =
         | LeftCtrl -> 0xA2 // VK_LCONTROL
         | RightCtrl -> 0xA3 // VK_RCONTROL
 
+    /// 트리거별 배열을 색인할 때 쓰는 0-기반 번호.
+    member this.Index =
+        match this with
+        | Caps -> 0
+        | LeftCtrl -> 1
+        | RightCtrl -> 2
+
 /// 트리거 키의 원본 이벤트를 어떻게 다룰지.
+[<Struct>]
 type TriggerStyle =
     /// 키다운을 삼키고, 홀드로 판정되는 순간에만 Ctrl 을 합성해 넣는다.
     /// CapsLock 은 흘려보내는 순간 실제 대소문자 잠금이 토글되므로 반드시 이 방식.
@@ -22,6 +31,7 @@ type TriggerStyle =
     | Passthrough
 
 /// 눌려 있는 트리거 키의 판정 결과.
+[<Struct>]
 type Resolution =
     /// 아직 탭인지 홀드인지 모름.
     | Undecided
@@ -31,20 +41,26 @@ type Resolution =
     | Cancelled
 
 /// 트리거 키 하나의 상태.
+[<Struct>]
 type Phase =
     | Released
     | Held of PressedAt: int64 * Resolution: Resolution
 
 /// 상태기계에 들어오는 사건.
+/// 구조체 판별 공용체다 — 이 값은 모든 키다운마다 하나씩 만들어진다.
+/// (구조체 공용체는 케이스별 필드 이름이 서로 겹치면 안 되므로 이름이 조금 길다.)
+[<Struct>]
 type EngineInput =
-    | TriggerDown of Key: TriggerKey * Now: int64 * ShiftDown: bool
-    | TriggerUp of Key: TriggerKey * Now: int64
+    | TriggerDown of DownKey: TriggerKey * DownAt: int64 * ShiftDown: bool
+    | TriggerUp of UpKey: TriggerKey * UpAt: int64
     | OtherKeyDown of Vk: int * Scan: int * Extended: bool
-    | HoldTimerElapsed of Key: TriggerKey
+    | HoldTimerElapsed of TimerKey: TriggerKey
     /// 엔진 정지/설정 변경/키 유실 감지 시 모든 상태를 안전하게 되돌린다.
     | Reset
 
 /// 상태기계가 바깥세상에 요청하는 부수효과.
+/// 참조 공용체로 둔다. 인자 없는 케이스는 F# 이 싱글턴으로 캐시하므로
+/// 흔한 경로(SendCtrlDown/Up 등)에서는 할당이 없고, 리스트로 이어 붙이기도 쉽다.
 type Effect =
     | SendCtrlDown
     | SendCtrlUp
@@ -55,10 +71,12 @@ type Effect =
     | DisarmHoldTimer of Key: TriggerKey
 
 /// 원본 키 이벤트를 OS 로 흘려보낼지 여부.
+[<Struct>]
 type Verdict =
     | Suppress
     | Forward
 
+[<Struct>]
 type EngineConfig =
     { ThresholdMs: int
       CapsEnabled: bool
@@ -85,6 +103,7 @@ type EngineConfig =
           RightCtrlEnabled = true
           ShiftCapsTogglesCapsLock = true }
 
+[<Struct>]
 type EngineState =
     { CapsPhase: Phase
       LeftCtrlPhase: Phase
@@ -95,19 +114,49 @@ type EngineState =
           LeftCtrlPhase = Released
           RightCtrlPhase = Released }
 
-    /// 엔진이 "눌려 있다"고 믿는 트리거 목록. 실제 물리 상태와 대조하는 워치독에 쓴다.
-    member this.HeldKeys: TriggerKey list =
-        [ if this.CapsPhase <> Released then Caps
-          if this.LeftCtrlPhase <> Released then LeftCtrl
-          if this.RightCtrlPhase <> Released then RightCtrl ]
+    /// 눌려 있다고 믿는 트리거가 하나라도 있는가. 워치독이 평소에 곧장 빠져나가는 데 쓴다.
+    member this.AnyHeld =
+        match this.CapsPhase, this.LeftCtrlPhase, this.RightCtrlPhase with
+        | Released, Released, Released -> false
+        | _ -> true
 
+    member this.CapsHeld =
+        match this.CapsPhase with
+        | Released -> false
+        | Held _ -> true
+
+    member this.LeftCtrlHeld =
+        match this.LeftCtrlPhase with
+        | Released -> false
+        | Held _ -> true
+
+    member this.RightCtrlHeld =
+        match this.RightCtrlPhase with
+        | Released -> false
+        | Held _ -> true
+
+    /// 엔진이 "눌려 있다"고 믿는 트리거 목록. 검증용 — 실행 경로에서는 쓰지 않는다.
+    member this.HeldKeys: TriggerKey list =
+        // 리스트 식은 클로저를 만든다. 구조체의 this 는 byref 라 그 안으로 넘길 수 없으므로 미리 꺼낸다.
+        let caps = this.CapsHeld
+        let left = this.LeftCtrlHeld
+        let right = this.RightCtrlHeld
+
+        [ if caps then Caps
+          if left then LeftCtrl
+          if right then RightCtrl ]
+
+[<Struct>]
 type StepResult =
     { NextState: EngineState
       Verdict: Verdict
       Effects: Effect list }
 
     /// C# 쪽에서 후크 반환값으로 바로 쓰기 위한 편의 속성.
-    member this.Suppress = (this.Verdict = Suppress)
+    member this.Suppress =
+        match this.Verdict with
+        | Suppress -> true
+        | Forward -> false
 
 /// 상태기계가 요청한 부수효과를 실제로 수행하는 쪽이 구현한다.
 type IEffectSink =
@@ -135,37 +184,48 @@ module Engine =
         | LeftCtrl -> { state with LeftCtrlPhase = phase }
         | RightCtrl -> { state with RightCtrlPhase = phase }
 
-    let private isUndecided state key =
+    /// 트리거 하나의 탭 후보 자격을 정리한다. 상태·부수효과·Ctrl 필요 여부를 제자리에서 갱신한다.
+    let private resolveOne
+        (cfg: EngineConfig)
+        key
+        (state: byref<EngineState>)
+        (effects: byref<Effect list>)
+        (needsCtrlDown: byref<bool>)
+        =
         match phaseOf state key with
-        | Held(_, Undecided) -> true
-        | _ -> false
+        | Held(pressedAt, Undecided) ->
+            match cfg.StyleOf key with
+            | Swallow ->
+                state <- withPhase state key (Held(pressedAt, HoldEngaged))
+                needsCtrlDown <- true
+            | Passthrough -> state <- withPhase state key (Held(pressedAt, Cancelled))
+
+            effects <- DisarmHoldTimer key :: effects
+        | Held _
+        | Released -> ()
 
     /// 새로운 키 입력이 끼어들었으므로, 아직 판정되지 않은 다른 트리거들의
-    /// 탭 후보 자격을 정리한다.
+    /// 탭 후보 자격을 정리한다. `exceptIndex` 는 건너뛸 트리거(없으면 -1).
+    ///
+    /// 리스트 조합자를 쓰지 않는다. 이 함수는 모든 키다운마다 지나가는데,
+    /// filter/fold/exists 는 그때마다 클로저와 중간 리스트를 만든다.
     /// 반환: (다음 상태, 부수효과, Ctrl 다운 합성이 필요한가)
-    let private resolvePending (cfg: EngineConfig) (state: EngineState) (except: TriggerKey list) =
-        let pending =
-            allKeys
-            |> List.filter (fun k -> not (List.contains k except))
-            |> List.filter (isUndecided state)
+    let private resolvePending (cfg: EngineConfig) (state: EngineState) (exceptIndex: int) =
+        let mutable st = state
+        let mutable fx: Effect list = []
+        let mutable needsCtrlDown = false
 
-        let nextState =
-            pending
-            |> List.fold
-                (fun st k ->
-                    match phaseOf st k with
-                    | Held(pressedAt, Undecided) ->
-                        let resolution =
-                            match cfg.StyleOf k with
-                            | Swallow -> HoldEngaged
-                            | Passthrough -> Cancelled
+        // 뒤에서 앞으로 훑으며 앞에 붙이므로 결과는 Caps → LeftCtrl → RightCtrl 순서가 된다.
+        if exceptIndex <> 2 then
+            resolveOne cfg RightCtrl &st &fx &needsCtrlDown
 
-                        withPhase st k (Held(pressedAt, resolution))
-                    | _ -> st)
-                state
+        if exceptIndex <> 1 then
+            resolveOne cfg LeftCtrl &st &fx &needsCtrlDown
 
-        let needsCtrlDown = pending |> List.exists (fun k -> cfg.StyleOf k = Swallow)
-        nextState, (pending |> List.map DisarmHoldTimer), needsCtrlDown
+        if exceptIndex <> 0 then
+            resolveOne cfg Caps &st &fx &needsCtrlDown
+
+        struct (st, fx, needsCtrlDown)
 
     let private result state verdict effects =
         { NextState = state
@@ -202,7 +262,7 @@ module Engine =
                     []
 
             | Released ->
-                let cleared, clearFx, needsCtrl = resolvePending cfg state [ key ]
+                let struct (cleared, clearFx, needsCtrl) = resolvePending cfg state key.Index
 
                 let carried =
                     if needsCtrl then clearFx @ [ SendCtrlDown ] else clearFx
@@ -251,7 +311,7 @@ module Engine =
             | Released -> result state Forward []
 
         | OtherKeyDown(vk, scan, extended) ->
-            let cleared, clearFx, needsCtrl = resolvePending cfg state []
+            let struct (cleared, clearFx, needsCtrl) = resolvePending cfg state -1
 
             if needsCtrl then
                 // 원본을 삼키고 [Ctrl 다운; 원본] 을 한 묶음으로 다시 쏜다.
@@ -261,10 +321,13 @@ module Engine =
                 result cleared Forward clearFx
 
     /// 부수효과 목록을 실제 수행자에게 넘긴다.
+    /// `for ... in` 은 리스트마다 열거자를 만들므로 머리/꼬리로 직접 훑는다.
     [<CompiledName("ApplyEffects")>]
     let applyEffects (sink: IEffectSink, effects: Effect list) =
-        for effect in effects do
-            match effect with
+        let mutable rest = effects
+
+        while not rest.IsEmpty do
+            match rest.Head with
             | SendCtrlDown -> sink.SendCtrlDown()
             | SendCtrlUp -> sink.SendCtrlUp()
             | SendHangulToggle -> sink.SendHangulToggle()
@@ -272,3 +335,5 @@ module Engine =
             | ResendKey(vk, scan, extended) -> sink.ResendKey(vk, scan, extended)
             | ArmHoldTimer(key, delayMs) -> sink.ArmHoldTimer(key, delayMs)
             | DisarmHoldTimer key -> sink.DisarmHoldTimer key
+
+            rest <- rest.Tail
