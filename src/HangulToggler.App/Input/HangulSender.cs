@@ -47,10 +47,7 @@ internal static class HangulSender
                 break;
 
             case HangulMethod.ImeApi:
-                if (!TryImeApiToggle())
-                {
-                    SendVirtualKey(Native.VK_HANGUL, scan: 0, extended: false);
-                }
+                ToggleViaImeApi(Native.GetForegroundWindow());
                 break;
 
             default:
@@ -59,12 +56,30 @@ internal static class HangulSender
         }
     }
 
-    private static void SendVirtualKey(int vk, ushort scan, bool extended)
-        => new InputBatch().Tap(vk, scan, extended).Flush();
-
-    private static bool TryImeApiToggle()
+    /// <summary>
+    /// 포커스 창의 IME 창에 변환 모드 반전을 명령한다. 실패하면 VK_HANGUL 합성으로 폴백한다.
+    ///
+    /// SendMessageTimeout 은 상대 프로세스가 메시지를 처리할 때까지(또는 제한 시간까지)
+    /// 기다린다. 후크 스레드에서 부르면 그 시간만큼 시스템 전체의 키 입력이 멈추므로
+    /// 반드시 배경 스레드에서 부른다.
+    /// </summary>
+    public static void ToggleViaImeApi(IntPtr foreground)
     {
-        var foreground = Native.GetForegroundWindow();
+        if (!TryImeApiToggle(foreground))
+        {
+            SendVirtualKey(Native.VK_HANGUL, scan: 0, extended: false);
+        }
+    }
+
+    private static void SendVirtualKey(int vk, ushort scan, bool extended)
+    {
+        InputSynth.Begin();
+        InputSynth.Tap(vk, scan, extended);
+        InputSynth.Flush();
+    }
+
+    private static bool TryImeApiToggle(IntPtr foreground)
+    {
         if (foreground == IntPtr.Zero) return false;
 
         var imeWindow = Native.ImmGetDefaultIMEWnd(foreground);

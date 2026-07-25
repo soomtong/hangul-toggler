@@ -7,7 +7,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <!-- 후크 콜백이 KBDLLHOOKSTRUCT 를 마샬링 없이 직접 읽는다. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 
     <RootNamespace>HangulToggler.App</RootNamespace>
     <AssemblyName>HangulToggler</AssemblyName>

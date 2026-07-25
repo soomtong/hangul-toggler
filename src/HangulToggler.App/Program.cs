@@ -1,4 +1,5 @@
 using System;
+using System.Runtime;
 using System.Threading;
 using System.Windows.Forms;
 using HangulToggler.App.Tray;
@@ -24,6 +25,13 @@ internal static class Program
 
             return 0;
         }
+
+        // 이 스레드에 키보드 후크가 걸린다. 후크 콜백은 시스템의 모든 키를 거치므로
+        // 스케줄러가 우리를 뒤로 미루면 그대로 입력 지연이 된다.
+        Thread.CurrentThread.Priority = ThreadPriority.AboveNormal;
+
+        // 배경 회수를 막는 전체 수집이 후크 스레드를 멈춰 세우지 않도록 한다.
+        GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
 
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);

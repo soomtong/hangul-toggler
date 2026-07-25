@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Reflection;
+using System.Threading;
 using System.Windows.Forms;
 using HangulToggler.App.Input;
 using HangulToggler.App.Settings;
@@ -37,6 +38,9 @@ internal sealed class TrayApplication : ApplicationContext
     public TrayApplication()
     {
         _settings = AppSettings.Load();
+
+        // 후크를 걸기 전에 읽어 둔다. 걸고 나면 이 스레드에서 하는 모든 I/O 가 키 입력을 붙잡는다.
+        StartupRegistration.Refresh();
 
         _iconActive = Resources.LoadIcon("tray-active.ico", SystemInformation.SmallIconSize);
         _iconPaused = Resources.LoadIcon("tray-paused.ico", SystemInformation.SmallIconSize);
@@ -171,7 +175,15 @@ internal sealed class TrayApplication : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("종료", null, (_, _) => ExitApplication()));
 
-        menu.Opening += (_, _) => RefreshMenu();
+        menu.Opening += (_, _) =>
+        {
+            RefreshMenu();
+
+            // 자동 실행 값은 밖에서도 바뀔 수 있다. 다음 번에 맞게 보이도록 배경에서 따라잡는다.
+            // (여기는 후크 스레드라 레지스트리를 직접 읽지 않는다.)
+            ThreadPool.UnsafeQueueUserWorkItem(static _ => StartupRegistration.Refresh(), null);
+        };
+
         return menu;
     }
 
@@ -246,19 +258,23 @@ internal sealed class TrayApplication : ApplicationContext
 
     private static void OpenSettingsFolder()
     {
-        try
+        // 탐색기를 띄우는 데 수백 ms 가 걸리기도 한다. 이 스레드가 후크 스레드라 배경으로 넘긴다.
+        ThreadPool.UnsafeQueueUserWorkItem(static _ =>
         {
-            System.IO.Directory.CreateDirectory(AppSettings.Directory);
-            Process.Start(new ProcessStartInfo
+            try
             {
-                FileName = AppSettings.Directory,
-                UseShellExecute = true,
-            });
-        }
-        catch (Exception)
-        {
-            // 무시
-        }
+                System.IO.Directory.CreateDirectory(AppSettings.Directory);
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = AppSettings.Directory,
+                    UseShellExecute = true,
+                });
+            }
+            catch (Exception)
+            {
+                // 무시
+            }
+        }, null);
     }
 
     private void ShowAbout()
@@ -295,6 +311,9 @@ internal sealed class TrayApplication : ApplicationContext
         _watchdog.Stop();
         _engine.Dispose();
         _notifyIcon.Visible = false;
+
+        // 저장은 배경 스레드가 한다. 프로세스가 먼저 끝나 버리지 않도록 여기서 기다려 준다.
+        AppSettings.FlushPendingWrites();
     }
 
     protected override void Dispose(bool disposing)
