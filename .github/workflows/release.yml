@@ -107,7 +107,7 @@ jobs:
           $assets = @(Get-ChildItem 'dist/*.zip', 'dist/SHA256SUMS.txt' -File | ForEach-Object FullName)
 
           # 작은따옴표 여기문자열이라 백틱과 $ 를 PowerShell 이 건드리지 않는다.
-          # ${{ }} 는 PowerShell 이전에 Actions 가 치환한다.
+          # Actions 표현식은 PowerShell 이 보기 전에 치환되므로 그대로 둬도 된다.
           $notes = @'
           ## 한/영 토글러 ${{ steps.ver.outputs.version }}
 
